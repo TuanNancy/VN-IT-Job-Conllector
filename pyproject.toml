@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vn-it-job-collector"
+version = "0.1.0"
+description = "Responsible public job-posting collector for Vietnam IT market research."
+requires-python = ">=3.10"
+dependencies = [
+    "scrapling[fetchers]>=0.4.11,<0.5",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
