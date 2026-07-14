@@ -1,0 +1,69 @@
+skill_taxonomy_version: v1
+
+skills:
+  - id: python
+    label: Python
+    patterns: ['\bpython\b']
+  - id: django
+    label: Django
+    patterns: ['\bdjango\b']
+  - id: fastapi
+    label: FastAPI
+    patterns: ['\bfastapi\b']
+  - id: java
+    label: Java
+    patterns: ['\bjava\b']
+  - id: spring
+    label: Spring
+    patterns: ['\bspring\b']
+  - id: dotnet
+    label: .NET
+    patterns: ['\bdotnet\b', '\bcsharp\b', '\baspnet\b']
+  - id: php
+    label: PHP
+    patterns: ['\bphp\b']
+  - id: laravel
+    label: Laravel
+    patterns: ['\blaravel\b']
+  - id: javascript
+    label: JavaScript
+    patterns: ['\bjavascript\b']
+  - id: typescript
+    label: TypeScript
+    patterns: ['\btypescript\b']
+  - id: nodejs
+    label: Node.js
+    patterns: ['\bnodejs\b', '\bnestjs\b', '\bexpress\b']
+  - id: react
+    label: React
+    patterns: ['\breact\b', '\bnextjs\b']
+  - id: vue
+    label: Vue
+    patterns: ['\bvue\b', '\bnuxt\b']
+  - id: angular
+    label: Angular
+    patterns: ['\bangular\b']
+  - id: golang
+    label: Go
+    patterns: ['\bgo\b', '\bgolang\b']
+  - id: sql
+    label: SQL
+    patterns: ['\bsql\b', '\bmysql\b', '\bpostgresql\b']
+  - id: aws
+    label: AWS
+    patterns: ['\baws\b']
+  - id: docker
+    label: Docker
+    patterns: ['\bdocker\b']
+  - id: kubernetes
+    label: Kubernetes
+    patterns: ['\bkubernetes\b', '\bk8s\b']
+  - id: flutter
+    label: Flutter
+    patterns: ['\bflutter\b', '\bdart\b']
+  - id: kotlin
+    label: Kotlin
+    patterns: ['\bkotlin\b']
+  - id: swift
+    label: Swift
+    patterns: ['\bswift\b']

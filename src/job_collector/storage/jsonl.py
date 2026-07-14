@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import csv
 import json
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -36,7 +36,10 @@ def write_jsonl(path: Path, records: Iterable[dict[str, Any]]) -> None:
             output.write("\n")
 
 
-def known_urls(source_raw_dir: Path) -> set[str]:
+def known_urls(
+    source_raw_dir: Path,
+    normalize_url: Callable[[str], str | None] | None = None,
+) -> set[str]:
     urls: set[str] = set()
     if not source_raw_dir.exists():
         return urls
@@ -44,7 +47,9 @@ def known_urls(source_raw_dir: Path) -> set[str]:
         for record in read_jsonl(path):
             url = record.get("url")
             if isinstance(url, str) and url:
-                urls.add(url)
+                normalized_url = normalize_url(url) if normalize_url else url
+                if normalized_url:
+                    urls.add(normalized_url)
     return urls
 
 
