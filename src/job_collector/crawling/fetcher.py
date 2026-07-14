@@ -11,6 +11,7 @@ class FetchResponse:
     url: str
     html: str
     status: int | None
+    content_type: str | None = None
     fetcher: str = "scrapling-fetcher"
 
 
@@ -41,4 +42,13 @@ class ScraplingFetcher:
 
         status = getattr(page, "status", None) or getattr(page, "status_code", None)
         final_url = str(getattr(page, "url", None) or url)
-        return FetchResponse(url=final_url, html=html, status=status)
+        headers = getattr(page, "headers", None)
+        content_type = None
+        if headers is not None and hasattr(headers, "get"):
+            content_type = headers.get("content-type") or headers.get("Content-Type")
+        return FetchResponse(
+            url=final_url,
+            html=html,
+            status=status,
+            content_type=str(content_type) if content_type is not None else None,
+        )

@@ -11,13 +11,16 @@ sys.path.insert(0, str(PROJECT_ROOT / "src"))
 from job_collector.crawling.safety import BlockedPageError, ensure_not_blocked
 from job_collector.crawling.engine import crawl_source
 from job_collector.crawling.fetcher import FetchResponse
-from job_collector.crawling.sources.itviec import ITviecSource
-from job_collector.crawling.sources.itviec import extract_job_urls as extract_itviec_urls
+from job_collector.crawling.sources.base import ListingCandidate
+from job_collector.crawling.sources.itviec import extract_listing_candidates as extract_itviec_candidates
 from job_collector.crawling.sources.itviec import normalize_job_url as normalize_itviec_url
-from job_collector.crawling.sources.topcv import extract_job_urls as extract_topcv_urls
+from job_collector.crawling.sources.itviec import ITviecSource
+from job_collector.crawling.sources.topcv import extract_listing_candidates as extract_topcv_candidates
 from job_collector.crawling.sources.topcv import normalize_job_url as normalize_topcv_url
-from job_collector.crawling.sources.vietnamworks import extract_job_urls as extract_vietnamworks_urls
+from job_collector.crawling.sources.topcv import TopCVSource
+from job_collector.crawling.sources.vietnamworks import extract_listing_candidates as extract_vietnamworks_candidates
 from job_collector.crawling.sources.vietnamworks import normalize_job_url as normalize_vietnamworks_url
+from job_collector.crawling.sources.vietnamworks import VietnamWorksSource
 from job_collector.parsing.jobs import parse_raw_record, write_processed
 from job_collector.quality.audit import build_quality_rows
 from job_collector.storage.jsonl import append_jsonl, known_urls, read_jsonl
@@ -29,18 +32,31 @@ FIXTURES = Path(__file__).parent / "fixtures"
 class FakeFetcher:
     def __init__(self, pages: dict[str, str]) -> None:
         self.pages = pages
+        self.calls: list[str] = []
 
     def fetch(self, url: str, timeout: int) -> FetchResponse:
+        self.calls.append(url)
         if url not in self.pages:
             raise RuntimeError(f"Unexpected URL: {url}")
         return FetchResponse(url=url, html=self.pages[url], status=200)
 
 
 class UrlValidationTests(unittest.TestCase):
+    def test_itviec_default_keywords_use_valid_software_search_terms(self) -> None:
+        source = ITviecSource()
+
+        self.assertNotIn("software developer", source.default_keywords)
+        self.assertFalse({"devops", "data", "tester"}.intersection(source.default_keywords))
+        self.assertTrue(all("+" not in source.initial_listing_url(keyword).split("/it-jobs/")[1] for keyword in source.default_keywords))
+
     def test_itviec_accepts_only_canonical_job_detail_urls(self) -> None:
         self.assertEqual(
             normalize_itviec_url("/it-jobs/backend-engineer-example-company-1234?ref=search"),
             "https://itviec.com/it-jobs/backend-engineer-example-company-1234",
+        )
+        self.assertEqual(
+            normalize_itviec_url("/it-jobs/backend-engineer-example-company-12345"),
+            "https://itviec.com/it-jobs/backend-engineer-example-company-12345",
         )
         self.assertIsNone(normalize_itviec_url("/it-jobs/python?page=2"))
         self.assertIsNone(normalize_itviec_url("https://example.com/it-jobs/job-1234"))
@@ -62,29 +78,107 @@ class UrlValidationTests(unittest.TestCase):
         self.assertIsNone(normalize_vietnamworks_url("/jobseekers/apply_online.php?id=2072836"))
         self.assertIsNone(normalize_vietnamworks_url("https://example.com/backend-engineer-2072836-jv"))
 
-    def test_listing_fixtures_extract_unique_detail_urls(self) -> None:
+    def test_listing_fixtures_extract_title_aware_candidates(self) -> None:
         itviec_html = (FIXTURES / "itviec_listing.html").read_text(encoding="utf-8")
         topcv_html = (FIXTURES / "topcv_listing.html").read_text(encoding="utf-8")
         vietnamworks_html = (FIXTURES / "vietnamworks_listing.html").read_text(encoding="utf-8")
 
         self.assertEqual(
-            extract_itviec_urls(itviec_html),
-            ["https://itviec.com/it-jobs/backend-engineer-example-company-1234"],
+            extract_itviec_candidates(itviec_html),
+            [
+                ListingCandidate(
+                    url="https://itviec.com/it-jobs/backend-engineer-example-company-1234",
+                    title="Backend Engineer",
+                )
+            ],
         )
         self.assertEqual(
-            extract_topcv_urls(topcv_html),
-            ["https://www.topcv.vn/viec-lam/backend-developer/123456.html"],
+            extract_topcv_candidates(topcv_html),
+            [
+                ListingCandidate(
+                    url="https://www.topcv.vn/viec-lam/backend-developer/123456.html",
+                    title="Backend Developer",
+                )
+            ],
         )
         self.assertEqual(
-            extract_vietnamworks_urls(vietnamworks_html),
-            ["https://www.vietnamworks.com/backend-engineer-2072836-jv"],
+            extract_vietnamworks_candidates(vietnamworks_html),
+            [
+                ListingCandidate(
+                    url="https://www.vietnamworks.com/backend-engineer-2072836-jv",
+                    title="Backend Engineer",
+                )
+            ],
         )
+
+    def test_itviec_extracts_title_from_visible_data_url_listing_element(self) -> None:
+        candidates = extract_itviec_candidates(
+            '<h3 data-search--job-selection-target="jobTitle" data-url="/it-jobs/backend-engineer-example-company-1234">Backend Engineer</h3>'
+        )
+
+        self.assertEqual(
+            candidates,
+            [
+                ListingCandidate(
+                    url="https://itviec.com/it-jobs/backend-engineer-example-company-1234",
+                    title="Backend Engineer",
+                )
+            ],
+        )
+
+    def test_sources_accept_only_the_immediate_canonical_next_listing_page(self) -> None:
+        cases = [
+            (
+                ITviecSource(),
+                "https://itviec.com/it-jobs/backend?page=1",
+                '<a href="/it-jobs/backend?page=2" rel="next">Next</a>',
+                "https://itviec.com/it-jobs/backend?page=2",
+            ),
+            (
+                TopCVSource(),
+                "https://www.topcv.vn/tim-viec-lam-it",
+                '<a href="/tim-viec-lam-it?page=2" aria-label="Next page">Next</a>',
+                "https://www.topcv.vn/tim-viec-lam-it?page=2",
+            ),
+            (
+                VietnamWorksSource(),
+                "https://www.vietnamworks.com/viec-lam?g=5",
+                '<a href="/viec-lam?g=5&page=2" rel="next">Next</a>',
+                "https://www.vietnamworks.com/viec-lam?g=5&page=2",
+            ),
+        ]
+
+        for source, current_url, html, expected in cases:
+            with self.subTest(source=source.name):
+                self.assertEqual(source.next_listing_url(current_url, html), expected)
+                self.assertIsNone(source.next_listing_url(current_url, html.replace("page=2", "page=3")))
+                self.assertIsNone(source.next_listing_url(current_url, '<a href="https://example.com/?page=2" rel="next">Next</a>'))
 
 
 class SafetyAndStorageTests(unittest.TestCase):
     def test_block_page_stops_the_crawl(self) -> None:
         with self.assertRaises(BlockedPageError):
             ensure_not_blocked("<title>Attention Required! | Cloudflare</title>", "https://example.com")
+
+    def test_generic_block_phrase_in_otherwise_valid_page_body_is_not_a_challenge(self) -> None:
+        ensure_not_blocked(
+            "<title>Python Jobs in Viet Nam | ITviec</title><main>Access denied is documented in this help article.</main>",
+            "https://example.com",
+        )
+
+    def test_generic_block_title_stops_the_crawl(self) -> None:
+        with self.assertRaises(BlockedPageError):
+            ensure_not_blocked("<title>Access Denied</title><main>Request rejected</main>", "https://example.com")
+
+    def test_technical_cloudflare_tokens_alone_do_not_block_a_valid_job_page(self) -> None:
+        ensure_not_blocked(
+            "<title>Python Jobs in Viet Nam | ITviec</title><script>window.turnstile = {}; const marker = 'cf-chl';</script>",
+            "https://example.com",
+        )
+
+    def test_cloudflare_challenge_title_stops_the_crawl_even_with_technical_tokens(self) -> None:
+        with self.assertRaises(BlockedPageError):
+            ensure_not_blocked("<title>Just a moment...</title><script>cf-chl turnstile</script>", "https://example.com")
 
     def test_known_urls_scans_all_prior_source_runs(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -98,6 +192,19 @@ class SafetyAndStorageTests(unittest.TestCase):
                     "https://itviec.com/it-jobs/one-1234",
                     "https://itviec.com/it-jobs/two-1234",
                 },
+            )
+
+    def test_known_urls_normalizes_persisted_tracking_urls(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            source_dir = Path(tmpdir) / "itviec"
+            append_jsonl(
+                source_dir / "prior.jsonl",
+                {"url": "https://itviec.com/it-jobs/backend-engineer-example-1234?utm_source=old"},
+            )
+
+            self.assertEqual(
+                known_urls(source_dir, normalize_itviec_url),
+                {"https://itviec.com/it-jobs/backend-engineer-example-1234"},
             )
 
 
@@ -121,12 +228,12 @@ class CrawlEngineTests(unittest.TestCase):
 
     def test_crawl_writes_raw_record_and_deduplicates_later_runs(self) -> None:
         source = ITviecSource()
-        listing_url = source.listing_urls("python", 1)[0]
+        listing_url = source.initial_listing_url("python")
         detail_url = "https://itviec.com/it-jobs/backend-engineer-example-company-1234"
         fetcher = FakeFetcher(
             {
                 "https://itviec.com/robots.txt": "User-agent: *\nAllow: /",
-                listing_url: '<a href="/it-jobs/backend-engineer-example-company-1234">Job</a>',
+                listing_url: '<a href="/it-jobs/backend-engineer-example-company-1234">Backend Engineer</a>',
                 detail_url: '<script type="application/ld+json">{"@type":"JobPosting","title":"Backend Engineer"}</script>',
             }
         )
@@ -166,9 +273,42 @@ class CrawlEngineTests(unittest.TestCase):
             self.assertEqual(second.saved_records, 0)
             self.assertEqual(second.skipped_existing, 1)
 
+    def test_crawl_skips_legacy_processed_url_before_detail_fetch(self) -> None:
+        source = ITviecSource()
+        listing_url = source.initial_listing_url("python")
+        detail_url = "https://itviec.com/it-jobs/backend-engineer-example-company-1234"
+        fetcher = FakeFetcher(
+            {
+                "https://itviec.com/robots.txt": "User-agent: *\nAllow: /",
+                listing_url: '<a href="/it-jobs/backend-engineer-example-company-1234">Backend Engineer</a>',
+            }
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            data_dir = Path(tmpdir) / "data"
+            append_jsonl(data_dir / "processed" / "legacy.jsonl", {"url": f"{detail_url}?ref=legacy"})
+
+            summary = crawl_source(
+                source=source,
+                fetcher=fetcher,
+                data_dir=data_dir,
+                run_id="processed-dedup",
+                limit=1,
+                keywords=["python"],
+                pages_per_keyword=1,
+                delay_min=0,
+                delay_max=0,
+                timeout=10,
+                retries=0,
+            )
+
+            self.assertEqual(summary.skipped_existing, 1)
+            self.assertEqual(summary.detail_requests, 0)
+            self.assertNotIn(detail_url, fetcher.calls)
+
     def test_crawl_stops_source_when_a_listing_is_a_block_page(self) -> None:
         source = ITviecSource()
-        listing_url = source.listing_urls("python", 1)[0]
+        listing_url = source.initial_listing_url("python")
         fetcher = FakeFetcher(
             {
                 "https://itviec.com/robots.txt": "User-agent: *\nAllow: /",

@@ -3,9 +3,10 @@ from __future__ import annotations
 import re
 import unicodedata
 from html import unescape
-from urllib.parse import quote, urljoin, urlparse
+from urllib.parse import parse_qs, quote, urljoin, urlparse
 
-from job_collector.crawling.html import extract_hrefs, extract_json_ld, iter_json_ld_dicts
+from job_collector.crawling.html import extract_anchor_metadata
+from job_collector.crawling.sources.base import ListingCandidate, is_next_listing_anchor, listing_candidates_from_html
 
 
 def _keyword_slug(keyword: str) -> str:
@@ -24,10 +25,29 @@ class TopCVSource:
         "cong-nghe-thong-tin": "https://www.topcv.vn/tim-viec-lam-cong-nghe-thong-tin-cr257",
     }
 
-    def listing_urls(self, keyword: str, pages: int) -> list[str]:
+    def initial_listing_url(self, keyword: str) -> str:
         slug = _keyword_slug(keyword)
         base = self._listing_urls.get(slug, f"{self.base_url}/tim-viec-lam-{slug}")
-        return [base if page == 1 else f"{base}?page={page}" for page in range(1, pages + 1)]
+        return base
+
+    def next_listing_url(self, current_url: str, html: str) -> str | None:
+        current = urlparse(current_url)
+        current_page = _listing_page(current)
+        if current_page is None:
+            return None
+        expected_page = current_page + 1
+        for anchor in extract_anchor_metadata(html):
+            if not is_next_listing_anchor(anchor, expected_page):
+                continue
+            candidate = urlparse(urljoin(current_url, anchor.href))
+            if candidate.scheme != "https" or candidate.netloc not in {"topcv.vn", "www.topcv.vn"}:
+                continue
+            if candidate.path.rstrip("/") != current.path.rstrip("/"):
+                continue
+            if _listing_page(candidate) != expected_page:
+                continue
+            return f"https://www.topcv.vn{candidate.path.rstrip('/')}?page={expected_page}"
+        return None
 
     def normalize_job_url(self, href: str) -> str | None:
         href = unescape(href.strip())
@@ -40,39 +60,27 @@ class TopCVSource:
             return None
         return f"https://www.topcv.vn{parsed.path}"
 
-    def extract_job_urls(self, html: str) -> list[str]:
-        urls: list[str] = []
-        seen: set[str] = set()
-        for candidate in iter_json_ld_dicts(extract_json_ld(html)):
-            for item in candidate.get("itemListElement", []):
-                if not isinstance(item, dict):
-                    continue
-                item_url = item.get("url")
-                if not isinstance(item_url, str) and isinstance(item.get("item"), dict):
-                    item_url = item["item"].get("url")
-                if isinstance(item_url, str):
-                    url = self.normalize_job_url(item_url)
-                    if url and url not in seen:
-                        seen.add(url)
-                        urls.append(url)
-        for href in extract_hrefs(html):
-            url = self.normalize_job_url(href)
-            if url and url not in seen:
-                seen.add(url)
-                urls.append(url)
-        return urls
-
-    def is_detail_page(self, url: str, html: str) -> bool:
-        return self.normalize_job_url(url) is not None and ("JobPosting" in html or "<h1" in html.casefold())
+    def extract_listing_candidates(self, html: str) -> list[ListingCandidate]:
+        return listing_candidates_from_html(html, self.normalize_job_url)
 
     def job_id(self, url: str) -> str:
         match = re.search(r"/(\d+)\.html$", urlparse(url).path)
         return f"topcv_{match.group(1)}" if match else "topcv_unknown"
 
 
+def _listing_page(parsed: object) -> int | None:
+    if not hasattr(parsed, "query"):
+        return None
+    values = parse_qs(parsed.query).get("page", ["1"])
+    if len(values) != 1 or not values[0].isdigit():
+        return None
+    page = int(values[0])
+    return page if page >= 1 else None
+
+
 def normalize_job_url(href: str) -> str | None:
     return TopCVSource().normalize_job_url(href)
 
 
-def extract_job_urls(html: str) -> list[str]:
-    return TopCVSource().extract_job_urls(html)
+def extract_listing_candidates(html: str) -> list[ListingCandidate]:
+    return TopCVSource().extract_listing_candidates(html)
