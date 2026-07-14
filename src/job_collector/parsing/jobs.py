@@ -1,11 +1,16 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from collections.abc import Iterable
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
+from job_collector.parsing.experience import normalize_experience
+from job_collector.parsing.salary import normalize_salary
+from job_collector.parsing.skills import SkillTaxonomy, load_skill_taxonomy
+from job_collector.parsing.source_salary import topcv_visible_salary
 from job_collector.storage.jsonl import read_jsonl, write_csv, write_jsonl
 
 
@@ -13,13 +18,33 @@ CLEAN_FIELDNAMES = [
     "source",
     "url",
     "job_id",
+    "listing_url",
+    "listing_title",
+    "detail_title",
+    "scope_status",
+    "job_family",
+    "matched_patterns",
+    "rejection_reason",
+    "title_scope_version",
     "title",
+    "seniority",
     "company",
     "location",
     "salary_raw",
+    "salary_min",
+    "salary_max",
     "salary_currency",
+    "salary_period",
+    "salary_parse_status",
+    "salary_representation",
     "skills",
+    "skill_ids",
+    "skill_taxonomy_version",
+    "skill_parse_status",
     "experience_raw",
+    "experience_min_years",
+    "experience_max_years",
+    "experience_parse_status",
     "description",
     "scraped_at",
     "parse_status",
@@ -103,43 +128,94 @@ def _skills(value: Any) -> list[str]:
     return []
 
 
-def _salary_raw(value: Any) -> tuple[str | None, str | None]:
-    if not isinstance(value, dict):
-        return None, None
-    currency = _clean_text(value.get("currency"))
-    amount = value.get("value")
-    if isinstance(amount, dict):
-        minimum = amount.get("minValue")
-        maximum = amount.get("maxValue")
-        raw = " - ".join(str(item) for item in [minimum, maximum] if item is not None)
-    else:
-        raw = str(amount) if amount is not None else ""
-    return _clean_text(raw), currency
+def _seniority(title: str | None) -> str:
+    if not title:
+        return "unknown"
+    normalized = title.casefold()
+    if re.search(r"\b(intern|fresher|junior|jr)\b", normalized):
+        return "junior"
+    if re.search(r"\b(lead|principal|staff)\b", normalized):
+        return "lead"
+    if re.search(r"\b(senior|sr)\b", normalized):
+        return "senior"
+    if re.search(r"\b(mid|middle)\b", normalized):
+        return "mid"
+    return "unknown"
 
 
-def parse_raw_record(record: dict[str, Any]) -> dict[str, Any]:
-    job = _job_posting(record.get("json_ld", []))
-    if job is None:
-        return {
-            "source": record.get("source"),
-            "url": record.get("url"),
-            "job_id": record.get("job_id"),
-            "scraped_at": record.get("scraped_at"),
-            "parse_status": "missing_jobposting_jsonld",
-        }
-
-    salary_raw, salary_currency = _salary_raw(job.get("baseSalary"))
+def _raw_metadata(record: dict[str, Any]) -> dict[str, Any]:
+    detail_title = _clean_text(record.get("detail_title"))
     return {
+        "listing_url": record.get("listing_url") or record.get("discovered_from_url"),
+        "listing_title": _clean_text(record.get("listing_title")),
+        "detail_title": detail_title,
+        "scope_status": record.get("scope_status"),
+        "job_family": record.get("job_family"),
+        "matched_patterns": record.get("matched_patterns"),
+        "rejection_reason": record.get("rejection_reason"),
+        "title_scope_version": record.get("title_scope_version"),
+        "title": detail_title,
+        "seniority": _seniority(detail_title),
+    }
+
+
+@lru_cache(maxsize=1)
+def _default_skill_taxonomy() -> SkillTaxonomy:
+    return load_skill_taxonomy()
+
+
+def parse_raw_record(record: dict[str, Any], *, skill_taxonomy: SkillTaxonomy | None = None) -> dict[str, Any]:
+    taxonomy = skill_taxonomy or _default_skill_taxonomy()
+    metadata = _raw_metadata(record)
+    base = {
         "source": record.get("source"),
         "url": record.get("url"),
         "job_id": record.get("job_id"),
-        "title": _clean_text(job.get("title")),
+        "scraped_at": record.get("scraped_at"),
+        **metadata,
+    }
+    job = _job_posting(record.get("json_ld", []))
+    if job is None:
+        return {
+            **base,
+            "skill_ids": [],
+            "skill_taxonomy_version": taxonomy.version,
+            "skill_parse_status": "missing_jobposting_jsonld",
+            "experience_raw": None,
+            "experience_min_years": None,
+            "experience_max_years": None,
+            "experience_parse_status": "missing_jobposting_jsonld",
+            "parse_status": "missing_jobposting_jsonld",
+        }
+
+    salary = normalize_salary(job.get("baseSalary"), record.get("source_salary_raw"))
+    if record.get("source") == "topcv" and salary.parse_status in {"invalid_jsonld", "numeric_partial", "unknown"}:
+        salary = topcv_visible_salary(record.get("html"), salary) or salary
+    title = metadata["title"] or _clean_text(job.get("title"))
+    raw_skills = _skills(job.get("skills"))
+    skill_match = taxonomy.match(raw_skills)
+    experience = normalize_experience(job.get("experienceRequirements"))
+    return {
+        **base,
+        "title": title,
+        "seniority": _seniority(title),
         "company": _organization_name(job.get("hiringOrganization")),
         "location": _location(job.get("jobLocation")),
-        "salary_raw": salary_raw,
-        "salary_currency": salary_currency,
-        "skills": _skills(job.get("skills")),
-        "experience_raw": _clean_text(job.get("experienceRequirements")),
+        "salary_raw": salary.raw,
+        "salary_min": salary.minimum,
+        "salary_max": salary.maximum,
+        "salary_currency": salary.currency,
+        "salary_period": salary.period,
+        "salary_parse_status": salary.parse_status,
+        "salary_representation": salary.representation,
+        "skills": raw_skills,
+        "skill_ids": list(skill_match.skill_ids),
+        "skill_taxonomy_version": taxonomy.version,
+        "skill_parse_status": skill_match.parse_status,
+        "experience_raw": experience.raw,
+        "experience_min_years": experience.minimum,
+        "experience_max_years": experience.maximum,
+        "experience_parse_status": experience.parse_status,
         "description": _strip_html(job.get("description")),
         "scraped_at": record.get("scraped_at"),
         "parse_status": "ok",
@@ -150,7 +226,8 @@ def parse_raw_record(record: dict[str, Any]) -> dict[str, Any]:
 
 
 def parse_raw_jsonl(input_path: Path) -> list[dict[str, Any]]:
-    return [parse_raw_record(record) for record in read_jsonl(input_path)]
+    taxonomy = _default_skill_taxonomy()
+    return [parse_raw_record(record, skill_taxonomy=taxonomy) for record in read_jsonl(input_path)]
 
 
 def write_processed(records: list[dict[str, Any]], output_base: Path) -> tuple[Path, Path]:
