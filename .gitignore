@@ -1,10 +1,12 @@
 **/__pycache__/
 *.py[cod]
+*.egg-info/
 .venv/
 
 # Crawl outputs can contain full public HTML and should remain local.
 data/raw/**/*.jsonl
 data/processed/**/*.jsonl
 data/processed/**/*.csv
+data/model/**/*.csv
 data/reports/**/*.csv
 data/runs.csv
