@@ -1,0 +1,148 @@
+scope_version: v1
+
+hard_exclusions:
+  - id: exclude_qa
+    patterns:
+      - '\bqa\b'
+      - '\bqc\b'
+      - '\btester\b'
+      - '\btest automation\b'
+      - '\bautomation test\b'
+      - '\bsdet\b'
+  - id: exclude_devops
+    patterns:
+      - '\bdevops\b'
+      - '\bsre\b'
+      - '\bsite reliability\b'
+      - '\binfrastructure\b'
+      - '\bplatform engineer\b'
+  - id: exclude_data
+    patterns:
+      - '\bdata (engineer|scientist|analyst|architect)\b'
+      - '\b(machine learning|artificial intelligence|ai|ml)\b'
+  - id: exclude_system_network_support
+    patterns:
+      - '\b(system|network) (engineer|administrator|admin)\b'
+      - '\b(support|helpdesk)\b'
+  - id: exclude_embedded
+    patterns:
+      - '\bembedded\b'
+      - '\bfirmware\b'
+      - '\biot\b'
+      - '\bplc\b'
+      - '\bhardware\b'
+  - id: exclude_non_software_domains
+    patterns:
+      - '\bgame\b'
+      - '\b(erp|odoo)\b'
+      - '\b(ba|business analyst)\b'
+      - '\b(product|project) manager\b'
+      - '\b(sales|consultant|designer)\b'
+  - id: exclude_management_architecture
+    patterns:
+      - '\bengineering manager\b'
+      - '\bsoftware manager\b'
+      - '\barchitect\b'
+
+accepted_families:
+  - id: family_fullstack
+    family: fullstack
+    patterns:
+      - '\bfullstack\b'
+      - '\bfull stack (developer|engineer|programmer)\b'
+      - '\blap trinh vien fullstack\b'
+  - id: family_backend
+    family: backend
+    patterns:
+      - '\bbackend (developer|engineer|programmer)\b'
+      - '\bback end (developer|engineer|programmer)\b'
+      - '\blap trinh vien (backend|back end)\b'
+  - id: family_frontend
+    family: frontend
+    patterns:
+      - '\bfrontend (developer|engineer|programmer)\b'
+      - '\bfront end (developer|engineer|programmer)\b'
+      - '\blap trinh vien (frontend|front end)\b'
+  - id: family_mobile
+    family: mobile
+    patterns:
+      - '\b(mobile|android|ios) (application )?(developer|engineer|programmer)\b'
+      - '\blap trinh vien (mobile|android|ios)\b'
+  - id: family_web
+    family: web
+    patterns:
+      - '\bweb (developer|engineer|programmer)\b'
+      - '\blap trinh vien web\b'
+  - id: family_application
+    family: application
+    patterns:
+      - '\bapplication (developer|engineer|programmer)\b'
+      - '\blap trinh vien ung dung\b'
+  - id: family_software
+    family: software
+    patterns:
+      - '\bsoftware (developer|engineer|programmer)\b'
+      - '\blap trinh vien phan mem\b'
+      - '\bky su (cntt )?phan mem\b'
+
+frameworks:
+  - id: framework_react_native
+    family: mobile
+    patterns: ['\breactnative\b']
+  - id: framework_java_spring
+    family: backend
+    patterns: ['\bjava\b', '\bspring\b']
+  - id: framework_dotnet
+    family: backend
+    patterns: ['\bdotnet\b', '\bcsharp\b', '\baspnet\b']
+  - id: framework_php_laravel
+    family: backend
+    patterns: ['\bphp\b', '\blaravel\b']
+  - id: framework_python
+    family: backend
+    patterns: ['\bpython\b', '\bdjango\b', '\bfastapi\b', '\bflask\b']
+  - id: framework_javascript_node
+    family: backend
+    patterns: ['\bjavascript\b', '\btypescript\b', '\bnodejs\b', '\bnestjs\b', '\bexpress\b']
+  - id: framework_react_next
+    family: frontend
+    patterns: ['\breact\b', '\bnextjs\b']
+  - id: framework_vue_nuxt
+    family: frontend
+    patterns: ['\bvue\b', '\bnuxt\b']
+  - id: framework_angular
+    family: frontend
+    patterns: ['\bangular\b']
+  - id: framework_go
+    family: backend
+    patterns: ['\bgo\b', '\bgolang\b']
+  - id: framework_ruby_rails
+    family: backend
+    patterns: ['\bruby\b', '\brails\b']
+  - id: framework_kotlin
+    family: mobile
+    patterns: ['\bkotlin\b']
+  - id: framework_swift
+    family: mobile
+    patterns: ['\bswift\b']
+  - id: framework_flutter_dart
+    family: mobile
+    patterns: ['\bflutter\b', '\bdart\b']
+  - id: framework_wordpress
+    family: web
+    patterns: ['\bwordpress\b']
+  - id: framework_shopify
+    family: web
+    patterns: ['\bshopify\b']
+
+role_markers:
+  - id: role_developer
+    patterns: ['\bdeveloper\b']
+  - id: role_engineer
+    patterns: ['\bengineer\b']
+  - id: role_programmer
+    patterns: ['\bprogrammer\b']
+  - id: role_lap_trinh_vien
+    patterns: ['\blap trinh vien\b']
+  - id: role_software_development
+    patterns: ['\bsoftware development\b']

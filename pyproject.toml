@@ -9,6 +9,7 @@ description = "Responsible public job-posting collector for Vietnam IT market re
 requires-python = ">=3.10"
 dependencies = [
     "scrapling[fetchers]>=0.4.11,<0.5",
+    "PyYAML>=6.0,<7",
 ]
 
 [tool.setuptools.packages.find]
